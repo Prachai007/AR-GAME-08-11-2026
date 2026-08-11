@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AR 3D Coin Catcher (Roblox Style)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Mali:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Mali', cursive;
+            margin: 0;
+            overflow: hidden;
+            background-color: #222;
+            touch-action: none;
+        }
+
+        /* 3D Canvas and Video Layers */
+        #videoElement {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror camera */
+            z-index: 1;
+        }
+
+        #threeCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+            pointer-events: none; /* Let clicks pass through if needed */
+        }
+
+        /* AR Finger Pointer */
+        #ar-pointer {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background: radial-gradient(circle, rgba(255,255,255,1) 0%, rgba(0,212,255,0.8) 50%, rgba(0,212,255,0) 100%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate(-50%, -50%);
+            display: none;
+            box-shadow: 0 0 15px #00d4ff;
+            transition: transform 0.1s;
+        }
+        
+        .hit-effect {
+            transform: translate(-50%, -50%) scale(1.5) !important;
+            background: radial-gradient(circle, rgba(255,255,255,1) 0%, rgba(255,215,0,0.8) 50%, rgba(255,215,0,0) 100%) !important;
+        }
+
+        /* UI Overlays */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .heading-font {
+            font-family: 'Fredoka One', cursive;
+        }
+
+        .modal-bg {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(10px);
+            border: 8px solid #4F46E5;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Camera Feed -->
+    <video id="videoElement" autoplay playsinline></video>
+    
+    <!-- Three.js 3D Viewport -->
+    <canvas id="threeCanvas"></canvas>
+
+    <!-- AR Pointer -->
+    <div id="ar-pointer"></div>
+
+    <!-- Loading UI -->
+    <div id="loadingUI" class="ui-layer bg-indigo-900 text-white">
+        <div class="animate-spin rounded-full h-32 w-32 border-t-8 border-b-8 border-yellow-400 mb-8"></div>
+        <h1 class="text-4xl heading-font mb-4 tracking-wider text-center">กำลังโหลดระบบ AR...</h1>
+        <p class="text-xl text-indigo-200 bg-indigo-800 px-6 py-2 rounded-full text-center">กรุณาอนุญาตให้ใช้งานกล้องเพื่อเล่นเกม</p>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="startScreen" class="ui-layer hidden bg-black/60 backdrop-blur-sm">
+        <div class="modal-bg p-8 md:p-12 rounded-[3rem] text-center max-w-lg w-11/12 transform transition-transform hover:scale-105">
+            <h1 class="text-5xl md:text-6xl heading-font text-indigo-600 mb-4 drop-shadow-md">AR Coin<br>Catcher!</h1>
+            <div class="bg-indigo-100 p-6 rounded-3xl mb-8 border-4 border-indigo-200 text-left">
+                <h3 class="text-2xl font-bold text-indigo-800 mb-2">🎮 วิธีการเล่น:</h3>
+                <ul class="text-lg text-indigo-700 space-y-2 font-semibold">
+                    <li>☝️ โชว์มือหน้ากล้อง ใช้นิ้วชี้เป็นเป้าเล็ง</li>
+                    <li>🪙 ขยับนิ้วแตะ <b>เหรียญทอง</b> เพื่อรับคะแนน</li>
+                    <li>🪨 ระวัง! อย่าแตะโดน <b>ก้อนหิน</b> เด็ดขาด</li>
+                    <li>🚀 ยิ่งคะแนนเยอะ ของยิ่งตกเร็วขึ้น!</li>
+                </ul>
+            </div>
+            <button id="btnStart" class="bg-gradient-to-b from-yellow-300 to-yellow-500 hover:from-yellow-400 hover:to-yellow-600 text-yellow-900 heading-font text-3xl py-4 px-12 rounded-full shadow-[0_8px_0_#b45309] active:shadow-[0_0px_0_#b45309] active:translate-y-2 transition-all">
+                เริ่มเกมเลย!
+            </button>
+        </div>
+    </div>
+
+    <!-- Heads Up Display (HUD) -->
+    <div id="hud" class="absolute top-0 left-0 w-full p-4 flex justify-between items-start z-40 hidden pointer-events-none">
+        <div class="bg-white/90 border-4 border-yellow-400 rounded-3xl px-6 py-2 shadow-lg flex items-center">
+            <span class="text-3xl mr-2">🪙</span>
+            <span id="scoreDisplay" class="heading-font text-4xl text-yellow-600 drop-shadow-sm">0</span>
+        </div>
+        <div class="flex space-x-2 bg-white/90 border-4 border-red-400 rounded-3xl px-4 py-2 shadow-lg" id="livesDisplay">
+            <!-- Lives will be injected here -->
+        </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameOverScreen" class="ui-layer hidden bg-black/80 backdrop-blur-md">
+        <div class="modal-bg border-red-500 p-10 rounded-[3rem] text-center max-w-md w-11/12">
+            <h1 class="text-6xl heading-font text-red-500 mb-2">GAME OVER</h1>
+            <p class="text-2xl text-gray-700 font-bold mb-6">โอ๊ะโอ! พลาดซะแล้ว</p>
+            
+            <div class="bg-yellow-100 rounded-3xl p-6 mb-8 border-4 border-yellow-300">
+                <p class="text-xl text-yellow-800 font-semibold">คะแนนที่ทำได้</p>
+                <p id="finalScore" class="text-7xl heading-font text-yellow-500 mt-2">0</p>
+            </div>
+
+            <button id="btnRestart" class="bg-gradient-to-b from-green-400 to-green-600 hover:from-green-500 hover:to-green-700 text-white heading-font text-3xl py-4 px-12 rounded-full shadow-[0_8px_0_#166534] active:shadow-[0_0px_0_#166534] active:translate-y-2 transition-all pointer-events-auto">
+                เล่นอีกครั้ง
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Game State Variables ---
+        let gameState = 'init'; // init, start, playing, gameover
+        let score = 0;
+        let lives = 3;
+        let baseFallSpeed = 0.05;
+        let spawnRate = 1500; // ms
+        let lastSpawnTime = 0;
+        let gameObjects = []; // Array to hold Three.js meshes
+        
+        // --- AR Variables ---
+        let pointerX = window.innerWidth / 2;
+        let pointerY = window.innerHeight / 2;
+        let isHandVisible = false;
+
+        // --- DOM Elements ---
+        const videoElement = document.getElementById('videoElement');
+        const pointerEl = document.getElementById('ar-pointer');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const livesDisplay = document.getElementById('livesDisplay');
+        
+        // --- Three.js Variables ---
+        let scene, camera, renderer, raycaster, mouseVector;
+        let coinGeometry, coinMaterial;
+        let rockGeometry, rockMaterial;
+
+        function initThreeJS() {
+            const canvas = document.getElementById('threeCanvas');
+            
+            // Scene
+            scene = new THREE.Scene();
+            
+            // Camera (Perspective)
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 10; // Move camera back to see falling objects
+
+            // Renderer (Alpha true to see video background)
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(5, 10, 7);
+            scene.add(dirLight);
+
+            // Pre-create Geometries & Materials (Roblox/Low-poly style)
+            // Coin (Cylinder standing up)
+            coinGeometry = new THREE.CylinderGeometry(0.8, 0.8, 0.2, 16);
+            coinMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0xffd700, 
+                metalness: 0.7, 
+                roughness: 0.3,
+                emissive: 0x665500
+            });
+
+            // Rock (Dodecahedron looks like a low poly rock)
+            rockGeometry = new THREE.DodecahedronGeometry(1.0, 0);
+            rockMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x6b7280, 
+                roughness: 0.9, 
+                flatShading: true // Gives it that chunky low-poly look
+            });
+
+            // Raycaster for hit detection
+            raycaster = new THREE.Raycaster();
+            mouseVector = new THREE.Vector2();
+
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        async function initAR() {
+            const hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+            
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+
+            hands.onResults(onHandResults);
+
+            const cameraUtil = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({image: videoElement});
+                },
+                width: 640,
+                height: 480
+            });
+
+            try {
+                await cameraUtil.start();
+                // When camera starts, hide loading and show Start Screen
+                document.getElementById('loadingUI').classList.add('hidden');
+                document.getElementById('startScreen').classList.remove('hidden');
+                gameState = 'start';
+                initThreeJS();
+                requestAnimationFrame(gameLoop); // Start the render loop
+            } catch (error) {
+                console.error("Camera error:", error);
+                document.getElementById('loadingUI').innerHTML = `
+                    <div class="text-6xl mb-4">🚫</div>
+                    <h1 class="text-3xl heading-font text-center text-red-400">เข้าถึงกล้องไม่ได้</h1>
+                    <p class="mt-4 text-center">โปรดอนุญาตสิทธิ์กล้องและรีเฟรชหน้าเว็บ</p>
+                `;
+            }
+        }
+
+        function onHandResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                isHandVisible = true;
+                pointerEl.style.display = 'block';
+                
+                const landmarks = results.multiHandLandmarks[0];
+                const indexTip = landmarks[8]; // ปลายนิ้วชี้
+
+                // Mirror X axis because video is mirrored
+                pointerX = (1 - indexTip.x) * window.innerWidth;
+                pointerY = indexTip.y * window.innerHeight;
+
+                pointerEl.style.left = `${pointerX}px`;
+                pointerEl.style.top = `${pointerY}px`;
+
+                // If playing, check for 3D collisions
+                if (gameState === 'playing') {
+                    checkCollisions();
+                }
+
+            } else {
+                isHandVisible = false;
+                pointerEl.style.display = 'none';
+            }
+        }
+
+        function spawnObject() {
+            // Determine type (70% Coin, 30% Rock)
+            const isCoin = Math.random() > 0.3;
+            
+            let mesh;
+            if (isCoin) {
+                mesh = new THREE.Mesh(coinGeometry, coinMaterial);
+                mesh.userData = { type: 'coin', points: 10, rotationSpeed: 0.05 };
+                // Rotate coin to face forward
+                mesh.rotation.x = Math.PI / 2;
+            } else {
+                mesh = new THREE.Mesh(rockGeometry, rockMaterial);
+                mesh.userData = { type: 'rock', damage: 1, rotX: Math.random()*0.05, rotY: Math.random()*0.05 };
+            }
+
+            // Calculate spawn bounds based on camera frustum at z=0
+            const aspect = window.innerWidth / window.innerHeight;
+            const viewHeight = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
+            const viewWidth = viewHeight * aspect;
+
+            // Random X position within screen bounds
+            const randomX = (Math.random() - 0.5) * (viewWidth - 2); 
+            // Spawn above the screen
+            const spawnY = (viewHeight / 2) + 2;
+
+            mesh.position.set(randomX, spawnY, 0);
+            
+            // Add custom fall speed variance
+            mesh.userData.speed = baseFallSpeed + (Math.random() * 0.03);
+
+            scene.add(mesh);
+            gameObjects.push(mesh);
+        }
+
+        function checkCollisions() {
+            // Convert pointer screen coordinates to Normalized Device Coordinates (-1 to +1)
+            mouseVector.x = (pointerX / window.innerWidth) * 2 - 1;
+            mouseVector.y = -(pointerY / window.innerHeight) * 2 + 1;
+
+            // Update the picking ray with the camera and pointer position
+            raycaster.setFromCamera(mouseVector, camera);
+
+            // Calculate objects intersecting the picking ray
+            const intersects = raycaster.intersectObjects(gameObjects);
+
+            if (intersects.length > 0) {
+                // Get the first intersected object (closest to camera)
+                const hitObject = intersects[0].object;
+                
+                handleObjectHit(hitObject);
+            }
+        }
+
+        function handleObjectHit(mesh) {
+            // Visual feedback on pointer
+            pointerEl.classList.add('hit-effect');
+            setTimeout(() => pointerEl.classList.remove('hit-effect'), 150);
+
+            if (mesh.userData.type === 'coin') {
+                score += mesh.userData.points;
+                scoreDisplay.innerText = score;
+                
+                // Increase difficulty slightly
+                if (score % 50 === 0) {
+                    baseFallSpeed += 0.01;
+                    spawnRate = Math.max(500, spawnRate - 100);
+                }
+            } else if (mesh.userData.type === 'rock') {
+                lives -= mesh.userData.damage;
+                updateLivesDisplay();
+                
+                // Screen shake effect
+                document.body.classList.add('translate-x-2', 'translate-y-2');
+                setTimeout(() => document.body.classList.remove('translate-x-2', 'translate-y-2'), 100);
+
+                if (lives <= 0) {
+                    endGame();
+                }
+            }
+
+            // Remove object from scene and array
+            scene.remove(mesh);
+            gameObjects = gameObjects.filter(obj => obj !== mesh);
+        }
+
+        function updateLivesDisplay() {
+            livesDisplay.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                if (i < lives) {
+                    livesDisplay.innerHTML += `<span class="text-3xl filter drop-shadow-md">❤️</span>`;
+                } else {
+                    livesDisplay.innerHTML += `<span class="text-3xl filter grayscale opacity-50">💔</span>`;
+                }
+            }
+        }
+
+        function startGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('gameOverScreen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            
+            // Reset variables
+            score = 0;
+            lives = 3;
+            baseFallSpeed = 0.05;
+            spawnRate = 1200;
+            scoreDisplay.innerText = score;
+            updateLivesDisplay();
+            
+            // Clear existing objects
+            gameObjects.forEach(obj => scene.remove(obj));
+            gameObjects = [];
+            
+            gameState = 'playing';
+            lastSpawnTime = performance.now();
+        }
+
+        function endGame() {
+            gameState = 'gameover';
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('gameOverScreen').classList.remove('hidden');
+            document.getElementById('finalScore').innerText = score;
+        }
+
+        // Button Listeners
+        document.getElementById('btnStart').addEventListener('click', startGame);
+        document.getElementById('btnRestart').addEventListener('click', startGame);
+
+        function gameLoop(time) {
+            requestAnimationFrame(gameLoop);
+
+            if (gameState === 'playing') {
+                // Spawning mechanism
+                if (time - lastSpawnTime > spawnRate) {
+                    spawnObject();
+                    lastSpawnTime = time;
+                }
+
+                // Update objects
+                for (let i = gameObjects.length - 1; i >= 0; i--) {
+                    const obj = gameObjects[i];
+                    
+                    // Move down
+                    obj.position.y -= obj.userData.speed;
+
+                    // Animate rotation based on type
+                    if (obj.userData.type === 'coin') {
+                        obj.rotation.z += obj.userData.rotationSpeed;
+                    } else if (obj.userData.type === 'rock') {
+                        obj.rotation.x += obj.userData.rotX;
+                        obj.rotation.y += obj.userData.rotY;
+                    }
+
+                    // Remove if it falls below screen (approximate view bottom)
+                    if (obj.position.y < -10) {
+                        scene.remove(obj);
+                        gameObjects.splice(i, 1);
+                    }
+                }
+            }
+
+            // Render Three.js scene
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        // Start initialization on window load
+        window.onload = () => {
+            initAR();
+        };
+
+    </script>
+</body>
+</html>
